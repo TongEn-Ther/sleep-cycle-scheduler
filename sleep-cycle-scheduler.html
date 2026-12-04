@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sleep Cycle Scheduler</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, "Segoe UI", Roboto, sans-serif;
+    background: linear-gradient(160deg, #1a1a2e 0%, #16213e 60%, #0f3460 100%);
+    color: #e6e6e6;
+    min-height: 100vh;
+    display: flex;
+    justify-content: center;
+    padding: 40px 16px;
+  }
+  .card {
+    background: rgba(255,255,255,0.06);
+    border: 1px solid rgba(255,255,255,0.12);
+    border-radius: 16px;
+    padding: 32px;
+    width: 100%;
+    max-width: 560px;
+    height: fit-content;
+    backdrop-filter: blur(8px);
+  }
+  h1 { font-size: 1.6rem; margin-bottom: 4px; color: #fff; }
+  .sub { color: #9aa5b5; font-size: 0.9rem; margin-bottom: 24px; }
+  label { display: block; font-size: 0.85rem; color: #9aa5b5; margin: 16px 0 6px; }
+  input[type="time"], select {
+    width: 100%;
+    padding: 12px;
+    border-radius: 8px;
+    border: 1px solid rgba(255,255,255,0.2);
+    background: rgba(0,0,0,0.35);
+    color: #fff;
+    font-size: 1.1rem;
+  }
+  .results { margin-top: 28px; }
+  .result-title { font-size: 0.95rem; color: #9aa5b5; margin-bottom: 12px; }
+  .cycle {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    background: rgba(255,255,255,0.07);
+    border-radius: 10px;
+    padding: 14px 16px;
+    margin-bottom: 10px;
+  }
+  .cycle.best { border: 1px solid #4fd1c5; background: rgba(79,209,197,0.12); }
+  .cycle .time { font-size: 1.4rem; font-weight: 600; color: #fff; }
+  .cycle .meta { text-align: right; font-size: 0.85rem; color: #9aa5b5; }
+  .cycle .meta .hours { color: #4fd1c5; font-weight: 600; }
+  .badge {
+    display: inline-block;
+    background: #4fd1c5;
+    color: #0f3460;
+    font-size: 0.7rem;
+    font-weight: 700;
+    padding: 2px 8px;
+    border-radius: 10px;
+    margin-left: 8px;
+  }
+  .note { margin-top: 20px; font-size: 0.8rem; color: #767f8e; line-height: 1.5; }
+</style>
+</head>
+<body>
+<div class="card">
+  <h1>&#127769; Sleep Cycle Scheduler</h1>
+  <p class="sub">Humans sleep in ~90-minute cycles. Wake between cycles and you'll feel refreshed.</p>
+
+  <label for="mode">I want to…</label>
+  <select id="mode">
+    <option value="wake">Wake up at a given time → find bedtimes</option>
+    <option value="sleep">Go to bed now / at a time → find wake-up times</option>
+  </select>
+
+  <div id="targetGroup">
+    <label for="target">Target time</label>
+    <input type="time" id="target" value="07:00">
+  </div>
+
+  <div id="nowGroup" style="display:none">
+    <label for="now">Bedtime</label>
+    <input type="time" id="now">
+  </div>
+
+  <label for="fallAsleep">Time to fall asleep: <span id="latencyVal">15</span> min</label>
+  <input type="range" id="fallAsleep" min="0" max="45" step="5" value="15">
+
+  <div class="results" id="results"></div>
+
+  <p class="note">Each cycle ends with a natural awake point, so times shown include falling-asleep time and end exactly on a cycle boundary. 6 cycles (9h) is ideal for most adults; 5–6 cycles recommended.</p>
+</div>
+
+<script>
+const CYCLE_MIN = 90;
+const MIN_CYCLES = 3, MAX_CYCLES = 6;
+
+const mode = document.getElementById('mode');
+const target = document.getElementById('target');
+const now = document.getElementById('now');
+const nowGroup = document.getElementById('nowGroup');
+const targetGroup = document.getElementById('targetGroup');
+const latency = document.getElementById('fallAsleep');
+const latencyVal = document.getElementById('latencyVal');
+const results = document.getElementById('results');
+
+function parseTime(t) {
+  const [h, m] = t.split(':').map(Number);
+  return h * 60 + m;
+}
+
+function fmt(mins) {
+  mins = ((mins % 1440) + 1440) % 1440;
+  const h = Math.floor(mins / 60), m = mins % 60;
+  const ampm = h < 12 ? 'AM' : 'PM';
+  const h12 = h % 12 === 0 ? 12 : h % 12;
+  return `${h12}:${String(m).padStart(2, '0')} ${ampm}`;
+}
+
+function update() {
+  latencyVal.textContent = latency.value;
+  const lat = Number(latency.value);
+  const isWakeMode = mode.value === 'wake';
+  nowGroup.style.display = isWakeMode ? 'none' : '';
+  targetGroup.style.display = isWakeMode ? '' : 'none';
+
+  const rows = [];
+  if (isWakeMode) {
+    const wake = parseTime(target.value || '07:00');
+    for (let c = MAX_CYCLES; c >= MIN_CYCLES; c--) {
+      const bed = wake - c * CYCLE_MIN - lat;
+      rows.push({
+        time: fmt(bed),
+        cycles: c,
+        hours: (c * CYCLE_MIN) / 60,
+        best: c === 6,
+      });
+    }
+    title = 'Suggested bedtimes to wake at ' + fmt(wake);
+  } else {
+    if (!now.value) now.value = toTimeStr(new Date());
+    const b = parseTime(now.value);
+    for (let c = MIN_CYCLES; c <= MAX_CYCLES; c++) {
+      const wake = b + c * CYCLE_MIN + lat;
+      rows.push({
+        time: fmt(wake),
+        cycles: c,
+        hours: (c * CYCLE_MIN) / 60,
+        best: c === 6,
+      });
+    }
+    title = 'Wake-up times if you fall asleep at ' + fmt(b);
+  }
+
+  results.innerHTML = `<div class="result-title">${title}</div>` + rows.map(r => `
+    <div class="cycle${r.best ? ' best' : ''}">
+      <div class="time">${r.time}${r.best ? '<span class="badge">IDEAL</span>' : ''}</div>
+      <div class="meta">${r.cycles} cycles · <span class="hours">${r.hours} h</span> of sleep</div>
+    </div>`).join('');
+}
+
+function toTimeStr(d) {
+  return `${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`;
+}
+
+mode.addEventListener('change', () => {
+  if (mode.value === 'sleep' && !now.value) now.value = toTimeStr(new Date());
+  update();
+});
+target.addEventListener('input', update);
+now.addEventListener('input', update);
+latency.addEventListener('input', update);
+update();
+</script>
+</body>
+</html>
